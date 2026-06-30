@@ -1,0 +1,780 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <meta charset="UTF-8">
+    <title>Smart Greenhouse Automation</title>
+
+    <script src="https://unpkg.com/blockly/blockly.min.js"></script>
+<script src="https://unpkg.com/blockly/javascript_compressed.js"></script>
+<script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+    <style>
+
+body{
+    margin:0;
+    font-family:Arial,sans-serif;
+    background:#f5f7fb;
+    padding:10px;
+}
+
+h2{
+    text-align:center;
+}
+
+#blocklyDiv{
+    height:600px;
+    width:100%;
+}
+
+button{
+    background:#111111;
+    color:white;
+    border:none;
+    padding:10px 16px;
+    margin:4px;
+    border-radius:6px;
+    cursor:pointer;
+    font-weight:bold;
+}
+
+button:hover{
+    background:#333333;
+}
+
+</style>
+</head>
+
+<body>
+
+<h2>
+Smart Greenhouse Automation System
+</h2>
+
+<p style="text-align:center;color:gray;">
+No-Code IoT Rule Engine using Blockly, MQTT and ESP32
+</p>
+
+<div style="
+padding:15px;
+background:white;
+border-radius:10px;
+margin:10px;
+box-shadow:0 2px 8px rgba(0,0,0,0.1);
+">
+
+<h3>Greenhouse Telemetry</h3>
+
+Temperature:
+<span id="tempValue">0</span> °C
+
+<br><br>
+
+Humidity:
+<span id="humidityValue">0</span> %
+
+<br><br>
+
+Soil Moisture:
+<span id="soilValue">0</span> %
+
+<br><br>
+
+Reservoir Level:
+<span id="reservoirValue">0</span> %
+
+<br><br>
+
+Pump Status:
+<span id="pumpStatus">OFF</span>
+
+<br><br>
+
+Window Status:
+<span id="windowStatus">0</span> °
+
+<br><br>
+
+</div>
+
+<hr>
+
+<div id="blocklyDiv"></div>
+
+<br>
+
+<button onclick="generateCode()">
+Compile Logic
+</button>
+
+<button onclick="deployLogic()">
+Deploy Logic
+</button>
+
+<button onclick="loadProfile()">
+Load Profile
+</button>
+
+<button onclick="saveProfile()">
+Save Profile
+</button>
+
+<button onclick="exportProfile()">
+Export Profile
+</button>
+
+<input
+type="file"
+id="profileFile"
+style="display:none"
+onchange="importProfile(event)"
+>
+
+<button
+onclick="
+document.getElementById(
+'profileFile'
+).click()
+">
+Import Profile
+</button>
+
+<p>
+System:
+<span id="systemStatus"
+style="
+font-weight:bold;
+color:green;
+">
+Idle
+</span>
+</p>
+
+<p>
+MQTT:
+<span id="mqttStatus"
+style="
+font-weight:bold;
+color:#2563eb;
+">
+Disconnected
+</span>
+</p>
+<pre id="output"
+style="
+background:white;
+padding:10px;
+border-radius:8px;
+box-shadow:0 2px 6px rgba(0,0,0,0.1);
+"></pre>
+
+<h3>Command Log</h3>
+<pre id="commandLog"
+style="
+background:white;
+padding:10px;
+border-radius:8px;
+box-shadow:0 2px 6px rgba(0,0,0,0.1);
+"></pre>
+<xml id="toolbox" style="display:none">
+
+    <category name="Logic" colour="210">
+        <block type="controls_if"></block>
+        <block type="logic_compare"></block>
+        <block type="logic_operation"></block>
+    </category>
+
+    <category name="Math" colour="230">
+        <block type="math_number"></block>
+    </category>
+
+    <category name="Greenhouse" colour="120">
+
+        <block type="get_temperature"></block>
+
+        <block type="get_humidity"></block>
+
+        <block type="get_soil_moisture"></block>
+
+        <block type="get_reservoir_level"></block>
+
+        <block type="pump_control"></block>
+
+        <block type="set_window"></block>
+
+    </category>
+
+</xml>
+
+<script>
+
+Blockly.defineBlocksWithJsonArray([
+
+{
+  "type":"get_temperature",
+  "message0":"Get Temperature",
+  "output":"Number",
+  "colour":230,
+  "tooltip":"Returns current temperature in °C from DHT22 sensor"
+},
+
+{
+  "type":"get_humidity",
+  "message0":"Get Humidity",
+  "output":"Number",
+  "colour":230,
+  "tooltip":"Returns relative humidity percentage from DHT22 sensor"
+},
+
+{
+  "type":"get_soil_moisture",
+  "message0":"Get Soil Moisture",
+  "output":"Number",
+  "colour":230,
+  "tooltip":"Returns soil moisture level as a percentage (20=dry, 21-100=wet)"
+},
+
+{
+  "type":"get_reservoir_level",
+  "message0":"Get Reservoir Level",
+  "output":"Number",
+  "colour":230,
+  "tooltip":"Returns water reservoir fill level as a percentage (0=empty, 100=full)"
+},
+
+{
+  "type":"pump_control",
+  "message0":"Turn Water Pump %1",
+  "args0":[
+  {
+    "type":"field_dropdown",
+    "name":"STATE",
+    "options":[
+      ["ON","ON"],
+      ["OFF","OFF"]
+    ]
+  }],
+  "previousStatement":null,
+  "nextStatement":null,
+  "colour":120,
+  "tooltip":"Turns the water pump ON or OFF via relay connected to ESP32"
+},
+
+{
+  "type":"set_window",
+  "message0":"Set Ventilation Window %1 Degrees",
+  "args0":[
+  {
+    "type":"field_number",
+    "name":"ANGLE",
+    "value":45,
+    "min":0,
+    "max":90
+  }],
+  "previousStatement":null,
+  "nextStatement":null,
+  "colour":60,
+  "tooltip":"Sets ventilation window angle via servo motor (0=closed, 90=fully open)"
+}
+
+]);
+
+Blockly.JavaScript.forBlock['get_temperature'] = function() {
+  return ['temperature', Blockly.JavaScript.ORDER_ATOMIC];
+};
+
+Blockly.JavaScript.forBlock['get_humidity'] = function() {
+  return ['humidity', Blockly.JavaScript.ORDER_ATOMIC];
+};
+
+Blockly.JavaScript.forBlock['get_soil_moisture'] = function() {
+  return ['soilMoisture', Blockly.JavaScript.ORDER_ATOMIC];
+};
+
+Blockly.JavaScript.forBlock['get_reservoir_level'] =
+function() {
+  return [
+    'reservoirLevel',
+    Blockly.JavaScript.ORDER_ATOMIC
+  ];
+};
+
+Blockly.JavaScript.forBlock['pump_control'] = function(block) {
+
+  let state =
+  block.getFieldValue(
+  'STATE'
+  );
+
+  if(state === "ON"){
+    return 'pumpOn();\n';
+  }
+
+  return 'pumpOff();\n';
+};
+Blockly.JavaScript.forBlock['set_window'] = function(block) {
+
+  let angle = block.getFieldValue('ANGLE');
+
+  return 'setWindow(' + angle + ');\n';
+};
+
+const workspace = Blockly.inject('blocklyDiv', {
+    toolbox: document.getElementById('toolbox')
+});
+
+
+let sensorData = {
+    temperature: 35,
+    humidity: 60,
+    soilMoisture: 15,
+    reservoirLevel: 100
+};
+function updateDashboard(){
+
+    document.getElementById('tempValue').textContent =
+    sensorData.temperature;
+
+    document.getElementById('humidityValue').textContent =
+    sensorData.humidity;
+
+    document.getElementById('soilValue').textContent =
+    sensorData.soilMoisture;
+
+document.getElementById('reservoirValue').textContent =
+sensorData.reservoirLevel;
+}
+
+updateDashboard();
+
+const client = mqtt.connect(
+'wss://test.mosquitto.org:8081'
+);
+
+client.on('connect', () => {
+
+    console.log(
+    'MQTT Connected'
+    );
+
+    document.getElementById(
+    "mqttStatus"
+    ).textContent =
+    "Connected";
+
+client.subscribe('greenhouse/telemetry');
+client.subscribe('greenhouse/status');
+});
+
+client.on('offline', () => {
+
+    document.getElementById(
+    "mqttStatus"
+    ).textContent =
+    "Disconnected";
+
+});
+
+client.on('error', () => {
+
+    document.getElementById(
+    "mqttStatus"
+    ).textContent =
+    "Error";
+});
+
+client.on('message',
+(topic, message) => {
+try{
+if(topic === 'greenhouse/status'){
+        const s = JSON.parse(message.toString());
+        if(s.status === 'reset' && deployedCode !== ''){
+            sendControlCommand({ pump: lastPumpState, servo: lastServoAngle });
+        }
+        return;
+    }
+dataReceived = true;
+    const data =
+    JSON.parse(message.toString());
+
+    console.log(data);
+
+    sensorData.temperature =
+    data.temperature;
+
+    sensorData.humidity =
+    data.humidity;
+
+    sensorData.soilMoisture =
+    data.soilMoisture;
+
+if(data.pumpState !== undefined){
+
+document.getElementById(
+"pumpStatus"
+).textContent =
+
+data.pumpState
+}
+
+if(data.servoAngle !== undefined){
+
+document.getElementById(
+"windowStatus"
+).textContent =
+
+data.servoAngle;
+}
+
+    sensorData.reservoirLevel =
+    data.reservoirLevel;
+
+    updateDashboard();
+
+}catch(e){ console.error("Message parse error:", e); }
+
+});
+
+/*
+setInterval(() => {
+
+    sensorData.temperature =
+    Math.floor(Math.random() * 15) + 25;
+
+    sensorData.humidity =
+    Math.floor(Math.random() * 40) + 40;
+
+    sensorData.soilMoisture =
+    Math.floor(Math.random() * 50);
+
+    updateDashboard();
+
+}, 2000);
+*/
+
+setInterval(() => {
+
+    if(deployedCode !== ""){
+
+        let temperature =
+        sensorData.temperature;
+
+        let humidity =
+        sensorData.humidity;
+
+        let soilMoisture =
+        sensorData.soilMoisture;
+
+        let reservoirLevel =
+        sensorData.reservoirLevel;
+
+        try{
+
+            eval(deployedCode);
+
+        }
+
+        catch(error){
+
+            console.error(error);
+
+        }
+    }
+
+},3000);
+
+
+function pumpOn(){
+
+    if(lastPumpState === true){
+        return;
+    }
+
+    lastPumpState = true;
+
+    sendControlCommand({
+        pump:true
+    });
+}
+
+function pumpOff(){
+
+    if(lastPumpState === false){
+        return;
+    }
+
+    lastPumpState = false;
+
+    sendControlCommand({
+        pump:false
+    });
+}
+
+function setWindow(angle){
+
+    angle =
+    Math.max(
+    0,
+    Math.min(
+    90,
+    angle
+    ));
+
+    if(lastServoAngle === angle){
+        return;
+    }
+
+    lastServoAngle = angle;
+
+    sendControlCommand({
+        servo:angle
+    });
+}
+function sendControlCommand(command){
+
+    client.publish(
+        'greenhouse/control',
+        JSON.stringify(command)
+    );
+
+    console.log(
+        "Control Sent:",
+        command
+    );
+
+let logBox =
+document.getElementById(
+"commandLog"
+);
+
+logBox.textContent +=
+JSON.stringify(command)
++ "\n";
+
+if(
+logBox.textContent.length >
+1000
+){
+logBox.textContent =
+logBox.textContent.slice(-1000);
+}
+}
+function exportProfile(){
+
+    const xml =
+    Blockly.Xml.workspaceToDom(
+    workspace
+    );
+
+    const xmlText =
+    Blockly.Xml.domToPrettyText(
+    xml
+    );
+
+    const blob =
+    new Blob(
+    [xmlText],
+    {type:"text/xml"}
+    );
+
+    const link =
+    document.createElement("a");
+
+    link.href =
+    URL.createObjectURL(blob);
+
+    link.download =
+    "greenhouse-profile.xml";
+
+    link.click();
+URL.revokeObjectURL(link.href);
+}
+
+function importProfile(event){
+
+    const file =
+    event.target.files[0];
+
+    const reader =
+    new FileReader();
+
+reader.onload =
+    function(e){
+
+        try{
+
+        workspace.clear();
+
+        const xml =
+        Blockly.utils.xml.textToDom(
+        e.target.result
+        );
+
+        Blockly.Xml.domToWorkspace(
+        xml,
+        workspace
+        );
+
+        alert(
+        "Profile Imported"
+        );
+
+        }catch(err){
+            alert("Invalid profile file");
+        }
+    };
+
+    reader.readAsText(file);
+}
+
+let lastPumpState = null;
+let lastServoAngle = null;
+let deployedCode = "";
+let dataReceived = false;
+function validateLogic(code){
+
+    if(
+    code.includes("while(") ||
+    code.includes("for(") ||
+    code.includes("setTimeout") ||
+    code.includes("setInterval")
+){
+
+        alert(
+        "Infinite Loop Risk Detected"
+        );
+
+        document.getElementById(
+        "systemStatus"
+        ).textContent =
+        "Validation Failed";
+
+        return false;
+    }
+
+    if(
+        code.length > 5000
+    ){
+
+        alert(
+        "Logic Too Large"
+        );
+
+        document.getElementById(
+        "systemStatus"
+        ).textContent =
+        "Validation Failed";
+
+        return false;
+    }
+
+    try{
+
+        new Function(code);
+
+    }
+
+    catch(error){
+
+        alert(
+        "Logic Syntax Error"
+        );
+
+        document.getElementById(
+        "systemStatus"
+        ).textContent =
+        "Validation Failed";
+
+        return false;
+    }
+
+    return true;
+}
+
+function deployLogic(){
+
+    if(!dataReceived){
+        alert("No sensor data received yet. Wait for ESP32 to connect.");
+        return;
+    }
+
+    if(Blockly.JavaScript.workspaceToCode(workspace).trim() === ""){
+        alert("Workspace is empty. Add logic before deploying.");
+        return;
+    }
+
+    let code =
+Blockly.JavaScript.workspaceToCode(workspace);
+
+if(!validateLogic(code)){
+    return;
+}
+deployedCode = code;
+
+document.getElementById("systemStatus")
+.textContent = "Running";
+
+alert("Logic Deployed Successfully");
+
+}
+
+function saveProfile(){
+
+    const xml =
+    Blockly.Xml.workspaceToDom(workspace);
+
+    const xmlText =
+    Blockly.Xml.domToPrettyText(xml);
+
+    localStorage.setItem(
+        "greenhouseProfile",
+        xmlText
+    );
+
+    alert("Profile Saved");
+}
+
+function loadProfile(){
+
+    const xmlText =
+    localStorage.getItem(
+        "greenhouseProfile"
+    );
+
+    if(!xmlText){
+
+        alert("No Profile Found");
+
+        return;
+    }
+
+try{
+
+    workspace.clear();
+
+    const xml =
+    Blockly.utils.xml.textToDom(xmlText);
+
+    Blockly.Xml.domToWorkspace(
+        xml,
+        workspace
+    );
+
+    alert("Profile Loaded");
+
+    }catch(err){
+        alert("Saved profile is corrupted");
+    }
+}
+
+function generateCode() {
+
+    let code =
+    Blockly.JavaScript.workspaceToCode(workspace);
+
+    document.getElementById('output').textContent =
+    code;
+}
+
+</script>
+</body>
+</html>
