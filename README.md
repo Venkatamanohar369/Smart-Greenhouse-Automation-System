@@ -35,7 +35,7 @@ This project demonstrates how visual programming can simplify greenhouse automat
 
 The project consists of three major layers:
 
-### 1. Simulation Layer
+### 1. Simulation Layer 
 - ESP32
 - DHT22 Sensor
 - Soil Moisture Sensor
