@@ -276,7 +276,9 @@ Include screenshots of:
 
 # 📐 Architecture Diagram
 
-A detailed system architecture diagram is included separately with the project submission to illustrate the interaction between the web interface, JavaScript orchestration engine, MQTT communication, and ESP32 hardware simulation.
+![System Architecture Diagram](diagram.jpeg)
+
+A detailed system architecture diagram is included separately with the project submission...
 
 ---
 
